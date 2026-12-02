@@ -1,24 +1,31 @@
-import{createClient}from"https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import{SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY}from"/assets/js/supabase-client.js";
-const db=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
-const features=[...document.querySelectorAll("[data-project-slug]")];
-if(features.length){
- const{data,error}=await db.from("projects").select("slug,title,summary,website_url,repository_url,metadata").eq("is_published",true);
- if(error)console.error("Could not load featured portfolio projects:",error.message);
- else{
-  const bySlug=new Map((data||[]).map(p=>[p.slug,p]));
-  for(const feature of features){
-   const p=bySlug.get(feature.dataset.projectSlug);if(!p)continue;
-   const heading=feature.querySelector(".feature-copy h2");if(heading)heading.textContent=p.title||"";
-   const summary=feature.querySelector(".feature-copy p:not(.kicker)");if(summary)summary.textContent=p.summary||"";
-   const links=feature.querySelector(".feature-copy .links");
-   if(links){
-    links.replaceChildren();
-    const metadata=p.metadata&&typeof p.metadata==="object"?p.metadata:{};
-    const items=[[p.website_url,"Open project ↗"],[p.repository_url,"Source code ↗"],...(Array.isArray(metadata.links)?metadata.links.map(x=>[x.url,x.label]):[])];
-    for(const[url,label]of items){if(!url||!label)continue;try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol))continue;const a=document.createElement("a");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent=String(label);links.append(a);}catch{}}
-   }
-   const artwork=feature.querySelector("a.artwork");if(artwork&&p.website_url)artwork.href=p.website_url;
+// Home page featured projects: the top five published gallery projects.
+// JPN is archived and excluded from the home page, as are any projects marked
+// with metadata.hide_from_home.
+import {loadPublishedProjects, metadataOf, projectCard} from "/assets/js/project-ui.js";
+
+const grid = document.querySelector("#home-project-grid");
+
+if (grid) {
+  const {data, error} = await loadPublishedProjects();
+  if (error) {
+    console.error("Could not load featured portfolio projects:", error.message);
+    grid.innerHTML = '<p class="featured-status">Projects could not load right now. <a href="/gallery/">Browse the full gallery ↗</a></p>';
+  } else {
+    const picks = (data || [])
+      .filter(project => {
+        if (!project || !project.slug) return false;
+        if (project.slug === "jpn" || project.status === "archived") return false;
+        const hide = metadataOf(project).hide_from_home;
+        if (hide === true || hide === "true") return false;
+        return true;
+      })
+      .slice(0, 5);
+
+    if (!picks.length) {
+      grid.innerHTML = '<p class="featured-status">No featured projects yet. <a href="/gallery/">Explore the gallery ↗</a></p>';
+    } else {
+      grid.replaceChildren(...picks.map((project, index) => projectCard(project, {lead: index === 0})));
+      grid.dataset.count = String(picks.length);
+    }
   }
- }
 }
